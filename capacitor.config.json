@@ -1,0 +1,6 @@
+{
+    "appId": "com.hanzi.app",
+    "appName": "儿童汉字学习",
+    "webDir": "dist",
+    "bundledWebRuntime": false
+}
