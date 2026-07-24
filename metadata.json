@@ -1,0 +1,6 @@
+{
+  "name": "儿童 AI 中文家教 - 汉字学习与听写",
+  "description": "基于 Hanzi Writer 的儿童汉字学习与听写系统，带有笔顺动画、AI 组词造句、听写测验、复习队列与分类看板。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
