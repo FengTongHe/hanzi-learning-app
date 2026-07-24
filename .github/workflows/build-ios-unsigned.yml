@@ -1,0 +1,54 @@
+name: Build Unsigned iOS IPA for Sideloading
+
+on:
+  workflow_dispatch: # 建议侧载使用手动触发，避免频繁无意义构建
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies and Build Web
+        # 请根据你的实际项目修改 npm run build 命令
+        run: |
+          npm install
+          npm run build 
+
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
+
+      - name: Build Unsigned .app
+        # 核心逻辑：强制关闭签名，指定输出目录
+        run: |
+          cd ios/App
+          xcodebuild build \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath $PWD/build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package .app into .ipa
+        # 侧载包标准结构：新建 Payload 文件夹 -> 放入 .app -> 压缩并改名为 .ipa
+        run: |
+          cd ios/App/build/Build/Products/Release-iphoneos
+          mkdir Payload
+          mv App.app Payload/
+          zip -r App-unsigned.ipa Payload
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: App-Unsigned-Sideload
+          path: ios/App/build/Build/Products/Release-iphoneos/App-unsigned.ipa
