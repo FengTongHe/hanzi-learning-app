@@ -30,7 +30,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
-          java-version: '17' # 目前大多数现代 Android/Capacitor 项目推荐使用 Java 17
+          java-version: '21' # 目前大多数现代 Android/Capacitor 项目推荐使用 Java 17
 
       # 新增步骤 2：赋予 Gradle 脚本执行权限，防止在 Linux 下报权限不足的错误
       - name: Make gradlew executable
