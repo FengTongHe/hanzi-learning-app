@@ -1,0 +1,52 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch: # 依然推荐手动触发
+
+jobs:
+  build-android:
+    # Android 编译可以直接使用更便宜、更快的 Ubuntu 虚拟机
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22' # 保持与 iOS 一致的 Node 版本，避免 Capacitor 报错
+
+      - name: Install dependencies and Build Web
+        run: |
+          npm install
+          npm run build
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      # 新增步骤 1：Android 编译必须依赖 Java 环境
+      - name: Setup Java JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17' # 目前大多数现代 Android/Capacitor 项目推荐使用 Java 17
+
+      # 新增步骤 2：赋予 Gradle 脚本执行权限，防止在 Linux 下报权限不足的错误
+      - name: Make gradlew executable
+        run: |
+          cd android
+          chmod +x gradlew
+
+      # 新增步骤 3：使用 Android 的构建工具 Gradle 编译 Debug 版本的 APK
+      - name: Build Android Debug APK
+        run: |
+          cd android
+          ./gradlew assembleDebug
+
+      # 将编译好的 APK 文件提取出来供你下载
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: App-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
