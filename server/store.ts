@@ -9,8 +9,16 @@ const DATA_FILE = path.join(process.cwd(), 'data_hanzi_store.json');
 class HanziStore {
   private items: Map<string, HanziItem> = new Map();
 
+  private isInitialized = false;
+
   constructor() {
+    // 构造函数中不再自动初始化，改由 server.ts 在数据库加载完成后统一调用 init()
+  }
+
+  public init() {
+    if (this.isInitialized) return;
     this.initStore();
+    this.isInitialized = true;
   }
 
   private initStore() {

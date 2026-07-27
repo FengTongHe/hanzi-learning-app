@@ -1,4 +1,7 @@
 import { pinyin } from 'pinyin-pro';
+import path from 'path';
+import { open } from 'sqlite';
+import sqlite3 from 'sqlite3';
 
 export interface DictEntry {
   word: string;
@@ -623,12 +626,155 @@ export const OPEN_SOURCE_DICTIONARY: Record<string, Omit<DictEntry, 'wordPinyin'
   },
 };
 
+// SQLite 内存缓存，保存已加载的汉字字词解释和造句
+const dbCache = new Map<string, {
+  word: string;
+  meaning: string;
+  sentence: string;
+}>();
+
+/**
+ * 清洗释义文本，处理括号嵌套或括号包裹的字形分析前缀
+ */
+function cleanMeaning(content: string): string {
+  if (!content) return '';
+  
+  const startChar = content[0];
+  if (startChar === '(' || startChar === '（') {
+    const closeChar = startChar === '(' ? ')' : '）';
+    let balance = 1;
+    let i = 1;
+    
+    // 遍历括号匹配，支持嵌套括号
+    while (i < content.length && balance > 0) {
+      const char = content[i];
+      if (char === startChar) {
+        balance++;
+      } else if (char === closeChar) {
+        balance--;
+      }
+      i++;
+    }
+    
+    // 如果整体被括号包裹
+    if (balance === 0) {
+      if (i >= content.length - 2) {
+        let inner = content.substring(1, i - 1).trim();
+        if (inner) return inner + '。';
+      } else {
+        // 括号只是前缀
+        let remaining = content.substring(i).trim();
+        if (remaining.startsWith('。')) {
+          remaining = remaining.substring(1).trim();
+        }
+        if (remaining) return remaining;
+      }
+    }
+  }
+  return content;
+}
+
+/**
+ * 从 SQLite 数据库读取所有的字词详细解释并缓存在内存中
+ */
+export async function initDictionary() {
+  try {
+    const dbPath = path.resolve(process.cwd(), 'server/dictionary.db');
+    console.log(`正在从 SQLite 加载字词库数据: ${dbPath}`);
+    
+    const db = await open({
+      filename: dbPath,
+      driver: sqlite3.Database
+    });
+
+    const rows = await db.all('SELECT char, raw_json FROM common_chars');
+    await db.close();
+
+    for (const row of rows) {
+      try {
+        const pronunciations = JSON.parse(row.raw_json);
+        if (!pronunciations || pronunciations.length === 0) continue;
+        
+        const firstPron = pronunciations[0];
+        const explanations = firstPron.explanations;
+        if (!explanations || explanations.length === 0) continue;
+        
+        const firstExp = explanations[0];
+        
+        // 1. 提取字义并清洗（剔除开头形如 "(象形...)" 或 "（会意...）" 的字形构造解析）
+        const meaning = cleanMeaning(firstExp.content || '');
+
+        // 2. 提取推荐词语和例句
+        let word = '';
+        let sentence = '';
+        
+        // 遍历所有解释以找到第一个可用的推荐词语及对应例句
+        for (const exp of explanations) {
+          if (exp.words && exp.words.length > 0) {
+            const firstWordObj = exp.words[0];
+            word = firstWordObj.word;
+            if (firstWordObj.example) {
+              sentence = firstWordObj.example;
+            }
+            break;
+          }
+        }
+        
+        if (!word) {
+          word = `${row.char}字`;
+        }
+
+        // 3. 提取例句 / 文献出处（若未在词组中找到例句）
+        if (!sentence) {
+          if (firstExp.detail && firstExp.detail.length > 0) {
+            const detail = firstExp.detail[0];
+            sentence = detail.book ? `“${detail.text}” —— ${detail.book}` : detail.text;
+          } else {
+            // 尝试从其他解释中寻找文献出处作为例句
+            for (const exp of explanations) {
+              if (exp.detail && exp.detail.length > 0) {
+                const detail = exp.detail[0];
+                sentence = detail.book ? `“${detail.text}” —— ${detail.book}` : detail.text;
+                break;
+              }
+            }
+          }
+        }
+        
+        if (!sentence) {
+          sentence = `我们在日常学习和表达中常用到汉字「${row.char}」。`;
+        }
+
+        dbCache.set(row.char, { word, meaning, sentence });
+      } catch (err) {
+        // 忽略单条损坏记录
+      }
+    }
+    console.log(`成功从数据库加载 ${dbCache.size} 个常用字详细解释。`);
+  } catch (error) {
+    console.error('加载 SQLite 词典数据库失败，将降级完全使用硬编码词库:', error);
+  }
+}
+
 /**
  * 从开源字典库检索字词解析，若未收录则生成精准拼音、字义解释与字典造句
  */
 export function getDictionaryEntry(char: string): DictEntry {
-  const item = OPEN_SOURCE_DICTIONARY[char];
+  // 1. 优先从 SQLite 内存缓存中获取，以获得真实、规范的释义
+  const dbItem = dbCache.get(char);
+  if (dbItem) {
+    return {
+      word: dbItem.word,
+      wordPinyin: pinyin(dbItem.word, { toneType: 'symbol' }),
+      meaning: dbItem.meaning,
+      meaningPinyin: pinyin(dbItem.meaning, { toneType: 'symbol' }),
+      sentence: dbItem.sentence,
+      sentencePinyin: pinyin(dbItem.sentence, { toneType: 'symbol' }),
+    };
+  }
 
+  // 2. 备选方案：从原始硬编码字典数据中获取
+  const item = OPEN_SOURCE_DICTIONARY[char];
   if (item) {
     const wordPinyin = item.wordPinyin || pinyin(item.word, { toneType: 'symbol' });
     const meaningPinyin = item.meaningPinyin || pinyin(item.meaning, { toneType: 'symbol' });
@@ -643,7 +789,7 @@ export function getDictionaryEntry(char: string): DictEntry {
     };
   }
 
-  // 针对未在精选字典收录的生字，查找词典库中包含该字的真实双字词组
+  // 3. 兜底方案：针对没有收录的生字，寻找包含它的词组
   let foundWord = '';
   let foundMeaning = '';
   let foundSentence = '';

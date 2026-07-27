@@ -17,6 +17,8 @@
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.1.14",
     "@tensorflow/tfjs": "^4.22.0",
+    "@types/sql.js": "^1.4.11",
+    "@types/sqlite3": "^3.1.11",
     "@vitejs/plugin-react": "^5.0.4",
     "canvas-confetti": "^1.9.4",
     "cnchar": "^3.2.6",
@@ -28,6 +30,9 @@
     "pinyin-pro": "^3.28.2",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "sql.js": "^1.14.1",
+    "sqlite": "^5.1.1",
+    "sqlite3": "^6.0.1",
     "vite": "^6.2.3"
   },
   "devDependencies": {

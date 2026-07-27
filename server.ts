@@ -3,7 +3,7 @@ import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { pinyin } from 'pinyin-pro';
 import { hanziStore } from './server/store';
-import { getDictionaryEntry } from './server/dictionary';
+import { getDictionaryEntry, initDictionary } from './server/dictionary';
 
 const app = express();
 const PORT = 3000;
@@ -217,6 +217,11 @@ app.post('/api/recognize-handwriting', async (req, res) => {
 // ---------------- VITE & SERVER BOOTSTRAP ----------------
 
 async function startServer() {
+  // 1. 初始化 SQLite 字典数据库并载入内存缓存
+  await initDictionary();
+  // 2. 初始化汉字学习状态库
+  hanziStore.init();
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
