@@ -16,6 +16,7 @@ interface DailyWorkflowProps {
     todayReviewed: number;
   };
   onTaskCompleted: () => void;
+  currentPlanId?: number;
 }
 
 export const DailyWorkflow: React.FC<DailyWorkflowProps> = ({
@@ -23,6 +24,7 @@ export const DailyWorkflow: React.FC<DailyWorkflowProps> = ({
   newQueue,
   stats,
   onTaskCompleted,
+  currentPlanId,
 }) => {
   // Queue active type state: 'review' (旧字复习) or 'new' (新字解锁)
   const [activeQueue, setActiveQueue] = useState<'review' | 'new'>(
@@ -35,9 +37,27 @@ export const DailyWorkflow: React.FC<DailyWorkflowProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showEndLearningModal, setShowEndLearningModal] = useState(false);
 
-  const targetCount = 10;
+  const targetCount = 20;
   const todayReviewed = stats?.todayReviewed || 0;
   const reachedTarget = todayReviewed >= targetCount;
+  const isPlanCompleted = stats ? stats.memorized === stats.total && stats.total > 0 : false;
+
+  const handleSelectPlan = async (planId: number) => {
+    setIsRefreshing(true);
+    try {
+      await fetch('/api/select-plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planId }),
+      });
+      setRoundQueue([]); // Clear round queue so it loads from the new plan
+      onTaskCompleted();
+    } catch (e) {
+      console.error('Failed to select plan:', e);
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   // Initialize or start a round with a fixed batch (up to 10 words for new words)
   const startRound = (type: 'review' | 'new', reqReview = reviewQueue, reqNew = newQueue) => {
@@ -84,12 +104,38 @@ export const DailyWorkflow: React.FC<DailyWorkflowProps> = ({
   };
 
   const handleEndLearning = () => {
-    confetti({
-      particleCount: 100,
-      spread: 80,
-      origin: { y: 0.6 },
-    });
-    speakChinese('恭喜你！今天已经完成了10个汉字的学习目标！写得真棒，好好休息一下眼睛吧！');
+    // 3-second continuous tapering confetti shower from left and right sides
+    const duration = 3 * 1000;
+    const animationEnd = Date.now() + duration;
+    const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 1000 };
+
+    const randomInRange = (min: number, max: number) => {
+      return Math.random() * (max - min) + min;
+    };
+
+    const interval = setInterval(() => {
+      const timeLeft = animationEnd - Date.now();
+
+      if (timeLeft <= 0) {
+        clearInterval(interval);
+        return;
+      }
+
+      const particleCount = 50 * (timeLeft / duration);
+      // animate from left side and right side
+      confetti({
+        ...defaults,
+        particleCount,
+        origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 },
+      });
+      confetti({
+        ...defaults,
+        particleCount,
+        origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 },
+      });
+    }, 250);
+
+    speakChinese(`恭喜你！学习计划${currentPlanId}的二十个汉字已经全部掌握通关！你太棒啦！继续开启下一个学习计划挑战吧！`);
     setShowEndLearningModal(true);
   };
 
@@ -257,34 +303,43 @@ export const DailyWorkflow: React.FC<DailyWorkflowProps> = ({
         startRound('new');
         speakChinese('旧字复习完成！现在为你开启解锁新字模式。');
       } else {
-        if (todayReviewed + 1 >= targetCount) {
-          handleEndLearning();
-        }
         setRoundQueue([]); // Triggers completion screen
       }
     }
   };
+
+  // Trigger celebration modal automatically when the plan is completed and we show completion screen
+  useEffect(() => {
+    if (!currentItem && isPlanCompleted && !showEndLearningModal) {
+      handleEndLearning();
+    }
+  }, [currentItem, isPlanCompleted]);
 
   // All queues completed state!
   if (!currentItem) {
     return (
       <div className="bg-white/90 backdrop-blur-md rounded-3xl p-10 border-2 border-[#D5E8D4] shadow-xl text-center flex flex-col items-center justify-center max-w-lg mx-auto my-8">
         <div className="w-20 h-20 rounded-full bg-[#E9F7EF] flex items-center justify-center text-[#27AE60] mb-4 animate-bounce">
-          <Sparkles className="w-10 h-10" />
+          {isPlanCompleted ? <CheckCircle2 className="w-10 h-10 text-[#27AE60]" /> : <Sparkles className="w-10 h-10" />}
         </div>
-        <h3 className="text-2xl font-black text-[#2D3436] mb-2">今天的工作完成啦！ 🌟</h3>
+        <h3 className="text-2xl font-black text-[#2D3436] mb-2">
+          {isPlanCompleted ? `学习计划 ${currentPlanId} 通关啦！ 🏆` : '本轮练习完成啦！ 🌟'}
+        </h3>
         <p className="text-[#88A681] font-bold text-sm mb-6">
-          太棒了！所有复习字和新字都已完成练习。继续保持，明天再接再厉！
+          {isPlanCompleted 
+            ? `太棒了！本计划的 20 个汉字已全部牢记掌握。现在，让我们开启下一个新计划挑战吧！` 
+            : `你已经完成了当前队列的练习！该计划中还有未掌握的生字，继续加油，把它们全部拿下吧！`
+          }
         </p>
         <button
-          onClick={reachedTarget ? handleEndLearning : handleStartNewLearning}
+          onClick={isPlanCompleted ? () => handleSelectPlan((currentPlanId || 1) + 1) : handleStartNewLearning}
           disabled={isRefreshing}
           className={`flex items-center gap-2 px-6 py-3 font-black rounded-2xl shadow-md hover:scale-105 active:scale-95 transition text-white ${
-            reachedTarget ? 'bg-[#FF7675] hover:bg-[#D63031]' : 'bg-[#27AE60] hover:bg-[#219653]'
+            isPlanCompleted ? 'bg-[#FF7675] hover:bg-[#D63031]' : 'bg-[#27AE60] hover:bg-[#219653]'
           }`}
         >
-          {reachedTarget ? <CheckCircle2 className="w-5 h-5" /> : <Sparkles className={`w-5 h-5 ${isRefreshing ? 'animate-spin' : ''}`} />}
-          {isRefreshing ? '正在加载...' : reachedTarget ? '结束学习' : '开始新的学习'}
+          {isPlanCompleted ? <CheckCircle2 className="w-5 h-5" /> : <Sparkles className={`w-5 h-5 ${isRefreshing ? 'animate-spin' : ''}`} />}
+          {isRefreshing ? '正在加载...' : isPlanCompleted ? '开启下一个计划' : '开始新的学习'}
         </button>
       </div>
     );
@@ -293,8 +348,8 @@ export const DailyWorkflow: React.FC<DailyWorkflowProps> = ({
   return (
     <div className="max-w-5xl mx-auto space-y-6 relative">
       {/* Top Bento Header Banner */}
-      <div className="bg-white rounded-[28px] p-5 border-4 border-[#E9E5D4] shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <div className="bg-white rounded-[28px] p-5 border-4 border-[#E9E5D4] shadow-2xs flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           <span
             className={`px-4 py-1.5 rounded-full font-black text-xs flex items-center gap-1.5 ${
               isReviewPhase ? 'bg-[#FF7675] text-white shadow-xs' : 'bg-[#88A681] text-white shadow-xs'
@@ -306,22 +361,42 @@ export const DailyWorkflow: React.FC<DailyWorkflowProps> = ({
           <span className="text-[#2D3436] font-extrabold text-sm">
             第 {currentIndex + 1} / {currentQueue.length} 字
           </span>
+          
+          {/* Select plan dropdown */}
+          <div className="flex items-center gap-1.5 bg-[#FDFCF0] px-3 py-1.5 rounded-2xl border border-[#E9E5D4] shrink-0">
+            <span className="text-xs font-black text-[#A09B8E]">学习计划:</span>
+            <select
+              value={currentPlanId || 1}
+              onChange={(e) => handleSelectPlan(parseInt(e.target.value, 10))}
+              className="bg-transparent border-none text-[#2D3436] text-xs font-black focus:outline-none cursor-pointer"
+            >
+              {Array.from({ length: 100 }, (_, i) => i + 1).map((p) => (
+                <option key={p} value={p}>
+                  计划 {p} (第 {p * 20 - 19}~{p * 20} 字)
+                </option>
+              ))}
+            </select>
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#E9F7EF] text-[#27AE60] border border-[#D5E8D4]">
+              {stats?.memorized || 0}/20 已掌握
+            </span>
+          </div>
+
           <button
-            onClick={reachedTarget ? handleEndLearning : handleStartNewLearning}
+            onClick={isPlanCompleted ? handleEndLearning : handleStartNewLearning}
             disabled={isRefreshing}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition border active:scale-95 shrink-0 shadow-xs ${
-              reachedTarget
+              isPlanCompleted
                 ? 'bg-[#FF7675] hover:bg-[#D63031] text-white border-[#FF7675]'
                 : 'bg-[#E9F7EF] text-[#27AE60] hover:bg-[#D5E8D4] border-[#D5E8D4]'
             }`}
-            title={reachedTarget ? '已达成10字目标，点击结束今日学习' : '开启新一轮汉字学习'}
+            title={isPlanCompleted ? '已完成计划全部汉字，点击祝贺通关' : '开启新一轮汉字学习'}
           >
-            {reachedTarget ? (
+            {isPlanCompleted ? (
               <CheckCircle2 className="w-4 h-4" />
             ) : (
               <Sparkles className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
             )}
-            <span>{isRefreshing ? '加载中' : reachedTarget ? '结束学习' : '开始新的学习'}</span>
+            <span>{isRefreshing ? '加载中' : isPlanCompleted ? '通关庆祝' : '开始新的学习'}</span>
           </button>
         </div>
 
@@ -330,7 +405,7 @@ export const DailyWorkflow: React.FC<DailyWorkflowProps> = ({
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-black uppercase tracking-wider text-[#A09B8E]">今日目标</span>
             <span className="bg-[#E9F7EF] text-[#27AE60] font-black text-xs px-2 py-0.5 rounded-lg border border-[#D5E8D4]">
-              10 字
+              {targetCount} 字
             </span>
           </div>
 

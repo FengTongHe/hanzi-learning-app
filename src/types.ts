@@ -32,6 +32,7 @@ export interface DailyTasksResponse {
     new: number;
     todayReviewed: number;
   };
+  currentPlanId?: number;
 }
 
 export interface GenerateSentenceRequest {
@@ -65,6 +66,12 @@ export interface SubmitResultResponse {
   };
 }
 
+export interface PlanProgressInfo {
+  planId: number;
+  completedCount: number;
+  totalCount: number;
+}
+
 export interface DashboardDataResponse {
   memorized: HanziItem[];
   unmemorized: HanziItem[];
@@ -76,4 +83,6 @@ export interface DashboardDataResponse {
     newCount: number;
     memorizedRate: number;
   };
+  currentPlanId?: number;
+  planProgress?: PlanProgressInfo[];
 }

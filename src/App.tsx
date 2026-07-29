@@ -64,6 +64,7 @@ export default function App() {
                 newQueue={dailyData.newQueue || []}
                 stats={dailyData.stats}
                 onTaskCompleted={loadData}
+                currentPlanId={dailyData.currentPlanId}
               />
             )}
 

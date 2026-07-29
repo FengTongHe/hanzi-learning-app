@@ -13,9 +13,9 @@ app.use(express.json());
 // ---------------- API ENDPOINTS ----------------
 
 // 1. Get Daily Tasks Queue
-app.get('/api/daily-tasks', (req, res) => {
+app.get('/api/daily-tasks', async (req, res) => {
   try {
-    const tasks = hanziStore.getDailyTasks();
+    const tasks = await hanziStore.getDailyTasks();
     res.json(tasks);
   } catch (error) {
     console.error('Error fetching daily tasks:', error);
@@ -30,56 +30,26 @@ app.post('/api/generate-sentence', async (req, res) => {
     return res.status(400).json({ error: 'Character (char) is required' });
   }
 
-  // Query Open-Source Dictionary Library
   const dictEntry = getDictionaryEntry(char);
-
-  // Check if we already have cached content in store
-  const existing = hanziStore.getByChar(char);
-  if (existing && existing.aiWord && existing.aiSentence) {
-    return res.json({
-      word: existing.aiWord,
-      wordPinyin: existing.aiWordPinyin || '',
-      meaning: existing.aiMeaning || dictEntry.meaning,
-      meaningPinyin: existing.aiMeaningPinyin || dictEntry.meaningPinyin,
-      sentence: existing.aiSentence,
-      sentencePinyin: existing.aiSentencePinyin || '',
-    });
-  }
-
-  hanziStore.updateAiContent(
-    char,
-    dictEntry.word,
-    dictEntry.wordPinyin,
-    dictEntry.sentence,
-    dictEntry.sentencePinyin,
-    dictEntry.meaning,
-    dictEntry.meaningPinyin
-  );
-
   return res.json(dictEntry);
 });
 
 // 3. Submit Dictation Result
-app.post('/api/submit-result', (req, res) => {
+app.post('/api/submit-result', async (req, res) => {
   const { char, result, mode, mistakesInQuiz } = req.body;
   if (!char || !result) {
     return res.status(400).json({ error: 'char and result are required' });
   }
 
   try {
-    const updatedItem = hanziStore.submitResult(
+    const responseData = await hanziStore.submitResult(
       char,
       result,
       mode || 'dictation',
       mistakesInQuiz || 0
     );
-    const dailyData = hanziStore.getDailyTasks();
 
-    res.json({
-      success: true,
-      item: updatedItem,
-      stats: dailyData.stats,
-    });
+    res.json(responseData);
   } catch (error) {
     console.error('Error submitting result:', error);
     res.status(500).json({ error: 'Failed to submit result' });
@@ -87,9 +57,9 @@ app.post('/api/submit-result', (req, res) => {
 });
 
 // 4. Get Dashboard Data
-app.get('/api/dashboard', (req, res) => {
+app.get('/api/dashboard', async (req, res) => {
   try {
-    const dashboard = hanziStore.getDashboard();
+    const dashboard = await hanziStore.getDashboard();
     res.json(dashboard);
   } catch (error) {
     console.error('Error fetching dashboard data:', error);
@@ -98,14 +68,14 @@ app.get('/api/dashboard', (req, res) => {
 });
 
 // 5. Add Custom Character
-app.post('/api/add-character', (req, res) => {
+app.post('/api/add-character', async (req, res) => {
   const { char, pinyin, radical, strokeCount } = req.body;
   if (!char) {
     return res.status(400).json({ error: 'Character is required' });
   }
 
   try {
-    const newItem = hanziStore.addCharacter({
+    const newItem = await hanziStore.addCharacter({
       char,
       pinyin: pinyin || '',
       radical: radical || '常用',
@@ -119,14 +89,14 @@ app.post('/api/add-character', (req, res) => {
 });
 
 // 6. Update Character Status
-app.post('/api/update-status', (req, res) => {
+app.post('/api/update-status', async (req, res) => {
   const { char, status } = req.body;
   if (!char || !status) {
     return res.status(400).json({ error: 'char and status are required' });
   }
 
   try {
-    hanziStore.setStatus(char, status);
+    await hanziStore.setStatus(char, status);
     res.json({ success: true });
   } catch (error) {
     console.error('Error updating status:', error);
@@ -135,14 +105,31 @@ app.post('/api/update-status', (req, res) => {
 });
 
 // 7. Reset Round for New Learning Cycle
-app.post('/api/reset-round', (req, res) => {
+app.post('/api/reset-round', async (req, res) => {
   try {
-    hanziStore.resetAllToNew();
-    const dailyData = hanziStore.getDailyTasks();
+    await hanziStore.resetAllToNew();
+    const dailyData = await hanziStore.getDailyTasks();
     res.json(dailyData);
   } catch (error) {
     console.error('Error resetting round:', error);
     res.status(500).json({ error: 'Failed to reset round' });
+  }
+});
+
+// 8. Select Learning Plan
+app.post('/api/select-plan', async (req, res) => {
+  const { planId } = req.body;
+  if (!planId || typeof planId !== 'number') {
+    return res.status(400).json({ error: 'planId (number) is required' });
+  }
+
+  try {
+    await hanziStore.selectPlan(planId);
+    const dailyData = await hanziStore.getDailyTasks();
+    res.json(dailyData);
+  } catch (error) {
+    console.error('Error selecting plan:', error);
+    res.status(500).json({ error: 'Failed to select plan' });
   }
 });
 

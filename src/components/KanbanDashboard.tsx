@@ -35,7 +35,22 @@ export const KanbanDashboard: React.FC<KanbanDashboardProps> = ({
   const [newRadicalInput, setNewRadicalInput] = useState('');
   const [addingLoading, setAddingLoading] = useState(false);
 
-  const { memorized, unmemorized, newWords, stats } = data;
+  const { memorized, unmemorized, newWords, stats, currentPlanId, planProgress } = data;
+
+  const handleSelectPlan = async (planId: number) => {
+    try {
+      await fetch('/api/select-plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planId }),
+      });
+      onRefresh();
+    } catch (e) {
+      console.error('Failed to select plan:', e);
+    }
+  };
+
+  const planProgressList = planProgress || [];
 
   const filterItems = (list: HanziItem[]) => {
     if (!searchQuery.trim()) return list;
@@ -142,6 +157,65 @@ export const KanbanDashboard: React.FC<KanbanDashboardProps> = ({
             <div className="text-xs text-[#E67E22] font-bold">生字池 (待解锁)</div>
             <div className="text-2xl font-black text-[#D35400]">{stats.newCount} 字</div>
           </div>
+        </div>
+      </div>
+
+      {/* 100 Study Plans Progress Dashboard */}
+      <div className="bg-white rounded-[28px] p-6 border-4 border-[#E9E5D4] shadow-2xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="w-8 h-8 rounded-xl bg-[#FFD23F] flex items-center justify-center text-lg shadow-2xs">📅</span>
+            <div>
+              <h3 className="text-base font-black text-[#2D3436]">汉字学习计划进度看板 (2000 常用字分为 100 个计划)</h3>
+              <p className="text-xs text-[#A09B8E] font-medium">点击任意计划切换当前学习内容，每个计划包含 20 个汉字</p>
+            </div>
+          </div>
+          <span className="bg-[#E9F7EF] text-[#27AE60] font-black text-xs px-3 py-1.5 rounded-xl border border-[#D5E8D4] self-start sm:self-auto">
+            当前选中：计划 {currentPlanId || 1}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-4 sm:grid-cols-10 gap-2 max-h-[220px] overflow-y-auto pr-2 custom-scrollbar">
+          {planProgressList.map((plan) => {
+            const isCurrent = plan.planId === currentPlanId;
+            const isCompleted = plan.completedCount === plan.totalCount;
+            const hasStarted = plan.completedCount > 0;
+
+            let bgClass = "bg-[#FDFCF0] hover:bg-[#F0EEE2] text-[#2D3436] border-[#E9E5D4]";
+            if (isCompleted) {
+              bgClass = "bg-[#E9F7EF] hover:bg-[#D5E8D4] text-[#27AE60] border-[#D5E8D4]";
+            } else if (hasStarted) {
+              bgClass = "bg-[#FFF9E6] hover:bg-[#F3E1A0]/60 text-[#D35400] border-[#F3E1A0]";
+            }
+
+            return (
+              <button
+                key={plan.planId}
+                onClick={() => handleSelectPlan(plan.planId)}
+                className={`relative p-2.5 rounded-xl border flex flex-col items-center justify-center transition active:scale-95 text-center ${bgClass} ${
+                  isCurrent ? 'ring-4 ring-[#FFD23F] border-transparent shadow-xs scale-98' : ''
+                }`}
+                title={`计划 ${plan.planId}: ${plan.completedCount}/${plan.totalCount} 掌握`}
+              >
+                <span className="text-[10px] font-black leading-none">P{plan.planId}</span>
+                <span className="text-[9px] font-bold mt-1 text-opacity-80">
+                  {plan.completedCount}/{plan.totalCount}
+                </span>
+                
+                {/* Progress bar inside button */}
+                <div className="w-full h-1 bg-black/5 rounded-full overflow-hidden mt-1.5">
+                  <div
+                    className={`h-full rounded-full ${
+                      isCompleted ? 'bg-[#27AE60]' : hasStarted ? 'bg-[#E67E22]' : 'bg-[#A09B8E]'
+                    }`}
+                    style={{
+                      width: `${(plan.completedCount / plan.totalCount) * 100}%`
+                    }}
+                  />
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
